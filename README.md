@@ -1,3 +1,73 @@
+# ReplayMod for GT New Horizons
+
+This is an **unofficial fork** of [ReplayMod](https://github.com/ReplayMod/ReplayMod) that makes the Minecraft 1.7.10
+version work in the [GT New Horizons](https://www.gtnewhorizons.com/) modpack (tested with GTNH 2.8.4). It is not
+affiliated with or supported by the ReplayMod developers, so please don't report problems with it to them.
+
+## Why this fork exists
+
+ReplayMod's last 1.7.10 release is `1.7.10-2.0.1-b1` from 2017. Dropped into a modern GTNH instance it fails to build
+with today's tooling and, once built, crashes or misbehaves in several ways that come from GTNH's environment (Java
+17+, lwjgl3ify, Angelica, UniMixins, NotEnoughIDs and hundreds of other mods). This fork starts from that release and
+makes the minimum changes needed:
+
+- **Build:** uses the [GTNH mod template](https://github.com/GTNewHorizons/ExampleMod1.7.10) buildscript
+  (RetroFuturaGradle, UniMixins) instead of ForgeGradle 1.2.
+- **Startup:** no longer rewrites every `GL11.glEnable/glDisable` call, which broke other mods' mixins
+  (Galacticraft) and recursed with Angelica.
+- **Opening replays:** the replay connection now looks like a normal network connection to other mods, so
+  mods reading the server address (TC Node Tracker) no longer abort the replay and unload dynamic dimensions
+  (Personal Space).
+- **Multiplayer recording:** records the exact bytes the server sent, instead of re-encoding them, which lost
+  all terrain on servers.
+- **Playback:** container GUIs opened through mod packets (NEI, machines, ModularUI) no longer pop up, and
+  spectating a player with night vision no longer crashes.
+- **Camera paths:** keyframes work despite modded packets that ReplayMod's packet library cannot parse.
+
+See the commit history on the `gtnh` branch for details of each fix.
+
+### Status
+
+Working: single-player and server recording, playback across dimensions (including Personal Space), seeking,
+spectating, camera keyframes and video rendering.
+Not working or untested: the 360° stereo (ODS) render mode (fog/texture tracking is disabled), the Replay Editor, and
+the online features (Replay Center, YouTube upload), whose services no longer exist.
+
+## Installing
+
+1. Download the jar from [Releases](../../releases) and put it in your instance's `mods` folder.
+2. For rendering videos, install [FFmpeg](https://ffmpeg.org/) and make sure it is on your `PATH`
+   (on Windows: `winget install Gyan.FFmpeg`, then restart your launcher).
+3. GTNH replaces the main menu with Custom Main Menu, which hides ReplayMod's **Replay Viewer** button. Add it
+   back in `config/CustomMainMenu/mainmenu.json` by copying an existing entry in `"buttons"` (e.g. `"mods"`),
+   removing its `"action"`, and setting:
+   ```json
+   "replayviewer": {
+       "text": "Replay Viewer",
+       "posY": -160,
+       "wrappedButton": 17890234
+   }
+   ```
+   (keeping the copied entry's other fields; adjust `posY` to fit your layout).
+
+## Building
+
+```
+git submodule update --init --recursive
+./gradlew build
+```
+
+The jar is written to `build/libs/` (use the one without a `-dev` or `-sources` suffix). Gradle runs on JDK 25; if
+it fails to download one, point it at a local JDK 25 with `-Porg.gradle.java.installations.paths=/path/to/jdk`.
+
+To make a release, push a tag containing `-gtnh`, such as `1.7.10-2.0.1-gtnh.1`. GitHub Actions builds the mod and
+publishes the jar as a release under that tag.
+
+---
+
+*The original ReplayMod README follows. Its build instructions are for the old ForgeGradle setup and do not apply
+to this fork.*
+
 # ReplayMod
 A Minecraft mod to record game sessions and replay them afterwards from any perspective.
 
