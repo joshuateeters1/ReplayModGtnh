@@ -1,0 +1,21 @@
+// Dependencies carried over from the original ReplayMod 1.7.10 build.gradle.
+// Mixin itself is provided by the template (usesMixins = true -> UniMixins).
+dependencies {
+    // Original used Lombok 1.16.4, which cannot run on the modern javac used by Jabel.
+    compileOnly("org.projectlombok:lombok:1.18.42")
+    annotationProcessor("org.projectlombok:lombok:1.18.42")
+
+    shadowImplementation("com.googlecode.mp4parser:isoparser:1.1.7")
+    shadowImplementation("org.apache.commons:commons-exec:1.3")
+    shadowImplementation("com.google.apis:google-api-services-youtube:v3-rev178-1.22.0")
+    shadowImplementation("com.google.api-client:google-api-client-gson:1.20.0")
+    shadowImplementation("com.google.api-client:google-api-client-java6:1.20.0")
+    shadowImplementation("com.google.oauth-client:google-oauth-client-jetty:1.20.0")
+    shadowImplementation("org.aspectj:aspectjrt:1.8.2")
+    // ReplayStudio declares Lombok as a compile dependency; it is not needed at runtime.
+    shadowImplementation("com.github.replaymod:ReplayStudio:181140c") {
+        exclude(group: "org.projectlombok")
+    }
+
+    testImplementation("junit:junit:4.11")
+}

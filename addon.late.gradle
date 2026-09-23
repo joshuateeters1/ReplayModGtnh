@@ -1,0 +1,13 @@
+// ReplayMod ships five separate mixin configs (see src/main/resources/mixins.*.replaymod.json)
+// rather than the single template-generated mixins.replaymod.json. mixinsPackage in
+// gradle.properties is only set to satisfy the template's structure check.
+tasks.named("generateAssets") {
+    enabled = false
+}
+tasks.named("jar", Jar) {
+    manifest {
+        attributes("MixinConfigs": [
+                "compat.shaders", "extras.playeroverview", "recording", "render", "replay"
+        ].collect { "mixins.${it}.replaymod.json" }.join(","))
+    }
+}

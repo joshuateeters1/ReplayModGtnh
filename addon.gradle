@@ -1,0 +1,27 @@
+// ReplayMod-specific build logic that doesn't fit in the template.
+
+// jGui is a git submodule compiled directly into the mod, as in the original build.
+sourceSets {
+    main {
+        java.srcDir("jGui/src/main/java")
+        resources.srcDir("jGui/src/main/resources")
+    }
+}
+
+// The 1.7.10 backport was written against the full MCP stable_12 names (fontRendererObj,
+// scheduledTasks, isCallingFromMinecraftThread, ...) rather than the older names embedded in
+// Forge's userdev which RFG uses by default. Output is reobfuscated to SRG either way.
+minecraft {
+    useForgeEmbeddedMappings = false
+}
+
+// Replaces the version tokens in the @Mod annotations, like the original build's minecraft.replace.
+// The intentional whitespace in the MC version stops Forge from declaring the mod compatible with
+// newer srg-compatible MC versions (see the original build.gradle).
+minecraft {
+    injectedTags.put("@MOD_VERSION@", project.version.toString())
+    injectedTags.put("@MC_VERSION@", "[ 1.7.10 ]")
+    // Single glob on purpose: RFG 2.0.2 writes every tagReplacementFiles entry to the same
+    // property key, so only the last one would take effect.
+    tagReplacementFiles.add("com/replaymod/*/ReplayMod*.java")
+}
