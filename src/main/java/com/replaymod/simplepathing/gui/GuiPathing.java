@@ -21,6 +21,9 @@ import com.replaymod.replaystudio.pathing.path.Path;
 import com.replaymod.replaystudio.pathing.path.Timeline;
 import com.replaymod.replaystudio.pathing.serialize.TimelineSerialization;
 import com.replaymod.replaystudio.util.EntityPositionTracker;
+import com.replaymod.replaystudio.util.PacketUtils;
+import com.replaymod.replaystudio.studio.ReplayStudio;
+import com.replaymod.core.utils.DecodableReplayFile;
 import com.replaymod.simplepathing.ReplayModSimplePathing;
 import com.replaymod.simplepathing.SPTimeline;
 import com.replaymod.simplepathing.SPTimeline.SPPath;
@@ -490,7 +493,12 @@ public class GuiPathing {
         // Start loading entity tracker
         entityTrackerFuture = SettableFuture.create();
         new Thread(() -> {
-            EntityPositionTracker tracker = new EntityPositionTracker(replayHandler.getReplayFile());
+            // Skip packets ReplayStudio cannot decode (modded packets), using the same studio configuration
+            // as the tracker, which would otherwise abort loading on the first such packet
+            ReplayStudio trackerStudio = new ReplayStudio();
+            PacketUtils.registerAllMovementRelated(trackerStudio);
+            EntityPositionTracker tracker = new EntityPositionTracker(
+                    DecodableReplayFile.wrap(replayHandler.getReplayFile(), trackerStudio));
             try {
                 long start = System.currentTimeMillis();
                 tracker.load(p -> {
