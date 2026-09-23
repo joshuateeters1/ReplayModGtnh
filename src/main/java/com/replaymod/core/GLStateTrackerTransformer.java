@@ -22,13 +22,26 @@ public class GLStateTrackerTransformer implements IClassTransformer {
     private static final String GLStateTracker = GLStateTracker_CLASS.replace('.', '/');
     private static final String hook_glEnable = "hook_glEnable";
     private static final String hook_glDisable = "hook_glDisable";
+    // Classes which must reach the real GL11 methods. Mirrors Angelica's GLSMRedirector.CORE_EXCLUSIONS:
+    // Angelica redirects GL11 calls (including the ones in GLStateTracker) to its GLStateManager, which in
+    // turn calls GL11 directly. Redirecting those calls back to GLStateTracker recurses infinitely.
+    private static final String[] EXCLUDED_PREFIXES = {
+            "org.lwjgl",
+            "com.gtnewhorizon.gtnhlib.asm",
+            "com.gtnewhorizons.angelica.glsm.",
+            "me.eigenraven.lwjgl3ify",
+    };
 
     @Override
     public byte[] transform(String name, String transformedName, byte[] basicClass) {
+        if (basicClass == null) return null;
         // Ignore (anonymous) inner classes of this transformer
         if (name.startsWith(GLStateTrackerTransformer.class.getName())) return basicClass;
         // Ignore the state tracker itself
         if (name.equals(GLStateTracker_CLASS)) return basicClass;
+        for (String prefix : EXCLUDED_PREFIXES) {
+            if (transformedName.startsWith(prefix)) return basicClass;
+        }
 
         ClassReader reader = new ClassReader(basicClass);
         Set<Method> eligibleMethods = findEligibleMethods(reader);

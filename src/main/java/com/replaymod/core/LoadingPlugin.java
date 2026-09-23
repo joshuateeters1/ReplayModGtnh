@@ -50,7 +50,10 @@ public class LoadingPlugin implements IFMLLoadingPlugin {
         if ("true".equals(System.getProperty("replaymod.glerrors", "false"))) {
             transformers.add(GLErrorTransformer.class.getName());
         }
-        transformers.add(GLStateTrackerTransformer.class.getName());
+        // GLStateTrackerTransformer is intentionally not registered: it rewrites every GL11.glEnable/glDisable
+        // call before mixins are applied, which breaks other mods' mixins targeting those calls (e.g.
+        // Galacticraft's ItemRendererMixin, require = 1). Without it, ODS rendering does not track fog/texture
+        // state; under Angelica this should instead hook its GLStateManager.
         return transformers.stream().toArray(String[]::new);
     }
 
