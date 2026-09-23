@@ -31,6 +31,9 @@ import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.util.*;
 
 import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
@@ -138,6 +141,15 @@ public class ReplayHandler {
             @Override
             public void exceptionCaught(ChannelHandlerContext ctx, Throwable t) {
                 t.printStackTrace();
+            }
+
+            // The replay runs on an EmbeddedChannel, which is neither local nor has an InetSocketAddress.
+            // Mods assume every non-local connection has one (e.g. TC Node Tracker casts it in its
+            // ClientConnectedToServerEvent handler); an exception there rejects the replayed FML handshake,
+            // disconnecting and unregistering dynamic dimensions before the replayed join packet arrives.
+            @Override
+            public SocketAddress getRemoteAddress() {
+                return new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
             }
         };
         networkManager.setNetHandler(new NetHandlerLoginClient(networkManager, mc, null));
