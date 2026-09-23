@@ -6,6 +6,7 @@ import com.replaymod.core.utils.Utils;
 import com.replaymod.recording.Setting;
 import com.replaymod.recording.gui.GuiRecordingOverlay;
 import com.replaymod.recording.packet.PacketListener;
+import com.replaymod.recording.packet.RawPacketCapture;
 import com.replaymod.replaystudio.replay.ReplayFile;
 import com.replaymod.replaystudio.replay.ReplayMetaData;
 import com.replaymod.replaystudio.replay.ZipReplayFile;
@@ -83,6 +84,11 @@ public class ConnectionEventHandler {
             metaData.setMcVersion(ReplayMod.getMinecraftVersion());
             packetListener = new PacketListener(replayFile, metaData);
             networkManager.channel().pipeline().addBefore(packetHandlerKey, "replay_recorder", packetListener);
+            // Remote connections carry framed bytes; record those as-is (local connections pass packet objects)
+            if (networkManager.channel().pipeline().get("splitter") != null) {
+                networkManager.channel().pipeline().addAfter("splitter", "replay_recorder_raw",
+                        new RawPacketCapture(packetListener));
+            }
 
             recordingEventHandler = new RecordingEventHandler(packetListener);
             recordingEventHandler.register();

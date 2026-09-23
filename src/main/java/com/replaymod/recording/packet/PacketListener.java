@@ -44,6 +44,12 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
 
     private ChannelHandlerContext context = null;
 
+    /**
+     * Raw bytes of the packet currently being handled, set by {@link RawPacketCapture} on remote connections.
+     * Only accessed from the channel's event loop.
+     */
+    byte[] rawPacket;
+
     private final long startTime;
     private long lastSentPacket;
     private long timePassedWhilePaused;
@@ -82,6 +88,13 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
     }
 
     public void save(Packet packet) {
+        save(packet, null);
+    }
+
+    /**
+     * @param rawData The packet exactly as received (id and payload), or {@code null} to encode the packet
+     */
+    private void save(Packet packet, byte[] rawData) {
         try {
             if(packet instanceof S0CPacketSpawnPlayer) {
                 UUID uuid = ((S0CPacketSpawnPlayer) packet).field_148955_b.getId();
@@ -91,7 +104,7 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
                 saveMetaData();
             }
 
-            byte[] bytes = getPacketData(packet);
+            byte[] bytes = rawData != null ? rawData : getPacketData(packet);
             long now = System.currentTimeMillis();
             saveService.submit(() -> {
                 if (serverWasPaused) {
@@ -173,7 +186,7 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
                     return;
                 }
 
-                save(packet);
+                save(packet, rawPacket);
 
                 if (packet instanceof S3FPacketCustomPayload) {
                     S3FPacketCustomPayload p = (S3FPacketCustomPayload) packet;
