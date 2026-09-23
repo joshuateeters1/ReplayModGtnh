@@ -21,6 +21,8 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.potion.Potion;
+import net.minecraft.potion.PotionEffect;
 import net.minecraft.stats.StatFileWriter;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.MovingObjectPosition;
@@ -31,6 +33,7 @@ import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.common.MinecraftForge;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -221,6 +224,32 @@ public class CameraEntity extends EntityClientPlayerMP {
     @Override
     public boolean isBurning() {
         return falseUnlessSpectating(Entity::isBurning); // Make sure no fire overlay is rendered
+    }
+
+    // Potion effects are those of the spectated entity. Vanilla checks night vision on the view entity but then reads
+    // the effect from thePlayer (EntityRenderer.updateFogColor), which is us, so the two have to agree.
+    @Override
+    public boolean isPotionActive(Potion potion) {
+        EntityLivingBase view = mc.renderViewEntity;
+        return view != null && view != this ? view.isPotionActive(potion) : super.isPotionActive(potion);
+    }
+
+    @Override
+    public boolean isPotionActive(int potionId) {
+        EntityLivingBase view = mc.renderViewEntity;
+        return view != null && view != this ? view.isPotionActive(potionId) : super.isPotionActive(potionId);
+    }
+
+    @Override
+    public PotionEffect getActivePotionEffect(Potion potion) {
+        EntityLivingBase view = mc.renderViewEntity;
+        return view != null && view != this ? view.getActivePotionEffect(potion) : super.getActivePotionEffect(potion);
+    }
+
+    @Override
+    public Collection getActivePotionEffects() {
+        EntityLivingBase view = mc.renderViewEntity;
+        return view != null && view != this ? view.getActivePotionEffects() : super.getActivePotionEffects();
     }
 
     private boolean falseUnlessSpectating(Function<Entity, Boolean> property) {
