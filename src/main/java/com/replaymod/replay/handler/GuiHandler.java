@@ -8,7 +8,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.GuiMainMenu;
+import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.resources.I18n;
+import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.common.MinecraftForge;
 
@@ -36,6 +38,18 @@ public class GuiHandler {
     public void register() {
         FMLCommonHandler.instance().bus().register(this);
         MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    /**
+     * Container GUIs have no server-side container behind them during a replay. Vanilla open-window packets are
+     * already filtered by the ReplaySender, but mods open containers via their own packets (e.g. NEI's Creative+
+     * inventory, FML's OpenGui, ModularUI), which would otherwise pop up whenever the recorded player opened them.
+     */
+    @SubscribeEvent
+    public void preventContainerGuis(GuiOpenEvent event) {
+        if (mod.getReplayHandler() != null && event.gui instanceof GuiContainer) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent
