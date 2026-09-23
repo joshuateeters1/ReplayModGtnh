@@ -1,0 +1,50 @@
+name: Release
+
+# Builds the mod and publishes it as a GitHub release when a tag such as 1.7.10-2.0.1-gtnh.1 is pushed.
+on:
+  push:
+    tags: [ '*-gtnh*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      # Overrides the git-derived version, so the jar and mcmod.info use the tag name
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      # Toolchains used by the GTNH buildscript; 25 is last so it becomes JAVA_HOME and runs Gradle
+      - name: Set up JDKs
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: |
+            8
+            17
+            21
+            25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Build
+        run: >
+          ./gradlew --stacktrace build
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$VERSION" "build/libs/replaymod-$VERSION.jar"
+          --title "ReplayMod for GTNH $VERSION"
+          --notes "Unofficial ReplayMod build for GT New Horizons. Put the jar in your mods folder; see the README for setup."
+          --generate-notes
