@@ -311,20 +311,28 @@ public class VideoRenderer implements RenderInfo {
             Display.setResizable(true);
         }
         mc.gameSettings.showDebugInfo = debugInfoWasShown;
-        if (mouseWasGrabbed) {
-            mc.mouseHelper.grabMouseCursor();
-        }
         mc.gameSettings.mapSoundLevels = originalSoundLevels;
-        mc.displayGuiScreen(null);
 
         ReplayMod.soundHandler.playRenderSuccessSound();
 
+        // Go straight to the result screen when there is one. Closing the render screen first would return focus to
+        // the game, grabbing the mouse, only to release it again right away for the next screen. With lwjgl3ify,
+        // which applies grabs asynchronously, that left the cursor invisible on the result screen.
+        boolean resultScreenShown = false;
         try {
             if (!hasFailed()) {
                 new GuiRenderingDone(ReplayModRender.instance, videoWriter.getVideoFile(), totalFrames, settings).display();
+                // It does not show itself when the user chose to skip it in the future
+                resultScreenShown = mc.currentScreen != gui.toMinecraft();
             }
         } catch (VideoWriter.FFmpegStartupException e) {
             setFailure(e);
+        }
+        if (!resultScreenShown) {
+            if (mouseWasGrabbed) {
+                mc.mouseHelper.grabMouseCursor();
+            }
+            mc.displayGuiScreen(null);
         }
 
         // Finally, resize the Minecraft framebuffer to the actual width/height of the window
