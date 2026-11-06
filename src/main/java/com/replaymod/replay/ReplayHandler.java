@@ -12,6 +12,8 @@ import com.replaymod.replaystudio.data.Marker;
 import com.replaymod.replaystudio.replay.ReplayFile;
 import com.replaymod.replaystudio.util.Location;
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.internal.FMLNetworkHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -21,6 +23,7 @@ import net.minecraft.client.entity.EntityOtherPlayerMP;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.network.NetHandlerLoginClient;
+import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -77,6 +80,23 @@ public class ReplayHandler {
 
     private UUID spectating;
 
+    /**
+     * The connection of a replay that was (re)started and has not yet joined its world, see {@link #pumpLoginConnection}.
+     */
+    private NetworkManager loggingInNetworkManager;
+
+    private final LoginConnectionPump loginConnectionPump = new LoginConnectionPump();
+
+    // Public, FML's event bus cannot call handlers of anonymous classes
+    public class LoginConnectionPump {
+        @SubscribeEvent
+        public void onClientTick(TickEvent.ClientTickEvent event) {
+            if (event.phase == TickEvent.Phase.START) {
+                pumpLoginConnection();
+            }
+        }
+    }
+
     public ReplayHandler(ReplayFile replayFile, boolean asyncMode) throws IOException {
         Preconditions.checkState(mc.isCallingFromMinecraftThread(), "Must be called from Minecraft thread.");
         this.replayFile = replayFile;
@@ -88,6 +108,7 @@ public class ReplayHandler {
         replaySender = new ReplaySender(this, replayFile, asyncMode);
 
         setup();
+        FMLCommonHandler.instance().bus().register(loginConnectionPump);
 
         overlay = new GuiReplayOverlay(this);
         overlay.setVisible(true);
@@ -109,6 +130,8 @@ public class ReplayHandler {
         FMLCommonHandler.instance().bus().post(new ReplayCloseEvent.Pre(this));
 
         replaySender.terminateReplay();
+        FMLCommonHandler.instance().bus().unregister(loginConnectionPump);
+        loggingInNetworkManager = null;
 
         replayFile.save();
         replayFile.close();
@@ -155,6 +178,7 @@ public class ReplayHandler {
         networkManager.setNetHandler(new NetHandlerLoginClient(networkManager, mc, null));
 
         mc.displayGuiScreen(new GuiOpeningReplay(networkManager));
+        loggingInNetworkManager = networkManager;
 
         ChannelOutboundHandlerAdapter dummyHandler = new ChannelOutboundHandlerAdapter();
         channel = new EmbeddedChannel(dummyHandler);
@@ -169,6 +193,56 @@ public class ReplayHandler {
         networkManager.setConnectionState(EnumConnectionState.PLAY);
 
         FMLNetworkHandler.fmlClientHandshake(networkManager);
+    }
+
+    /**
+     * Processes the packets of a (re)started replay until it has joined its world.
+     * Normally {@link GuiOpeningReplay} does this, but only while it is the current screen: a restart caused by
+     * jumping back in time during camera path playback or video rendering is immediately followed by the path
+     * player or renderer showing its own screen, so the new connection would never log in and the camera would
+     * keep looking at the previous, now frozen, world.
+     */
+    private void pumpLoginConnection() {
+        NetworkManager networkManager = loggingInNetworkManager;
+        if (networkManager == null) {
+            return;
+        }
+        NetHandlerPlayClient netHandler = mc.getNetHandler();
+        if (netHandler != null && netHandler.getNetworkManager() == networkManager) {
+            // Joined the world, packets are processed as usual from now on
+            loggingInNetworkManager = null;
+            return;
+        }
+        if (mc.currentScreen instanceof GuiOpeningReplay) {
+            return; // Processes the packets itself
+        }
+        networkManager.processReceivedPackets();
+    }
+
+    /**
+     * Moves all entities to the positions they are moving towards, skipping the client-side interpolation.
+     * Used after sending a large amount of packets at once, e.g. when jumping in time, as otherwise entities (and a
+     * camera spectating one) would visibly glide from their spawn positions.
+     */
+    public void snapEntitiesToTargetPositions() {
+        if (mc.theWorld == null) {
+            return;
+        }
+        @SuppressWarnings("unchecked")
+        List<Entity> entities = (List<Entity>) mc.theWorld.loadedEntityList;
+        for (Entity entity : entities) {
+            if (entity instanceof EntityOtherPlayerMP) {
+                EntityOtherPlayerMP e = (EntityOtherPlayerMP) entity;
+                e.setPosition(e.otherPlayerMPX, e.otherPlayerMPY, e.otherPlayerMPZ);
+                e.rotationYaw = (float) e.otherPlayerMPYaw;
+                e.rotationPitch = (float) e.otherPlayerMPPitch;
+            }
+            entity.lastTickPosX = entity.prevPosX = entity.posX;
+            entity.lastTickPosY = entity.prevPosY = entity.posY;
+            entity.lastTickPosZ = entity.prevPosZ = entity.posZ;
+            entity.prevRotationYaw = entity.rotationYaw;
+            entity.prevRotationPitch = entity.rotationPitch;
+        }
     }
 
     public ReplayFile getReplayFile() {
@@ -353,21 +427,7 @@ public class ReplayHandler {
                 replaySender.setReplaySpeed(0);
 
                 mc.getNetHandler().getNetworkManager().processReceivedPackets();
-                @SuppressWarnings("unchecked")
-                List<Entity> entities = (List<Entity>) mc.theWorld.loadedEntityList;
-                for (Entity entity : entities) {
-                    if (entity instanceof EntityOtherPlayerMP) {
-                        EntityOtherPlayerMP e = (EntityOtherPlayerMP) entity;
-                        e.setPosition(e.otherPlayerMPX, e.otherPlayerMPY, e.otherPlayerMPZ);
-                        e.rotationYaw = (float) e.otherPlayerMPYaw;
-                        e.rotationPitch = (float) e.otherPlayerMPPitch;
-                    }
-                    entity.lastTickPosX = entity.prevPosX = entity.posX;
-                    entity.lastTickPosY = entity.prevPosY = entity.posY;
-                    entity.lastTickPosZ = entity.prevPosZ = entity.posZ;
-                    entity.prevRotationYaw = entity.rotationYaw;
-                    entity.prevRotationPitch = entity.rotationPitch;
-                }
+                snapEntitiesToTargetPositions();
                 mc.runTick();
 
                 //finally, updating the camera's position (which is not done by the sync jumping)

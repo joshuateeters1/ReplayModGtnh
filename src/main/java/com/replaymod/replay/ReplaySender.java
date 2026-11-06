@@ -9,6 +9,7 @@ import com.replaymod.replaystudio.replay.ReplayFile;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandler.Sharable;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
@@ -20,6 +21,7 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.client.resources.ResourcePackRepository;
 import net.minecraft.entity.Entity;
 import net.minecraft.network.EnumConnectionState;
+import net.minecraft.network.NetworkManager;
 import net.minecraft.network.Packet;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.network.play.server.S01PacketJoinGame;
@@ -751,6 +753,7 @@ public class ReplaySender extends ChannelDuplexHandler {
      */
     public void sendPacketsTill(int timestamp) {
         Preconditions.checkState(!asyncMode, "This method cannot be used in async mode. Use jumpToTime(int) instead.");
+        boolean restarted = false;
         try {
             while (ctx == null && !terminate) { // Make sure channel is ready
                 Thread.sleep(10);
@@ -761,6 +764,7 @@ public class ReplaySender extends ChannelDuplexHandler {
                     return;
                 }
                 if (timestamp < lastTimeStamp) { // Restart the replay if we need to go backwards in time
+                    restarted = true;
                     hasWorldLoaded = false;
                     lastTimeStamp = 0;
                     if (dis != null) {
@@ -811,8 +815,43 @@ public class ReplaySender extends ChannelDuplexHandler {
                 lastPacketSent = System.currentTimeMillis();
                 lastTimeStamp = timestamp;
             }
+
+            processQueuedPackets();
+            if (restarted) {
+                // Entities were all just spawned, don't let them (or a camera spectating one) glide to their positions
+                replayHandler.snapEntitiesToTargetPositions();
+            }
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    /**
+     * Has the client process all packets sent so far right away.
+     * The client otherwise handles at most 1000 queued packets per tick (see
+     * {@link NetworkManager#processReceivedPackets()}). Camera path playback and video rendering send all packets up
+     * to the replay time of the current frame at once, so after jumping back in time, which restarts the replay and
+     * sends everything from its beginning, the client would visibly fast-forward through the replay for many ticks
+     * instead of showing the requested time.
+     * Must be called from the client thread.
+     */
+    private void processQueuedPackets() {
+        if (ctx == null) {
+            return;
+        }
+        ChannelHandler handler = ctx.pipeline().get("packet_handler");
+        if (!(handler instanceof NetworkManager)) {
+            return;
+        }
+        NetworkManager networkManager = (NetworkManager) handler;
+        int remaining = networkManager.receivedPacketsQueue.size();
+        while (remaining > 0) {
+            networkManager.processReceivedPackets();
+            int nowRemaining = networkManager.receivedPacketsQueue.size();
+            if (nowRemaining >= remaining) {
+                break; // Not making progress (e.g. no packet listener yet), leave the rest for the next tick
+            }
+            remaining = nowRemaining;
         }
     }
 
