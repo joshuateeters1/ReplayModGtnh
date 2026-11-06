@@ -2,7 +2,6 @@ package com.replaymod.online;
 
 import com.replaymod.core.ReplayMod;
 import com.replaymod.online.api.ApiClient;
-import com.replaymod.online.gui.GuiLoginPrompt;
 import com.replaymod.online.gui.GuiReplayDownloading;
 import com.replaymod.online.gui.GuiSaveModifiedReplay;
 import com.replaymod.online.handler.GuiHandler;
@@ -14,7 +13,6 @@ import com.replaymod.replaystudio.studio.ReplayStudio;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
-import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import de.johni0702.minecraft.gui.container.GuiScreen;
@@ -78,18 +76,8 @@ public class ReplayModOnline {
         FMLCommonHandler.instance().bus().register(this);
     }
 
-    @Mod.EventHandler
-    public void postInit(FMLPostInitializationEvent event) {
-        // Initial login prompt
-        if (!core.getSettingsRegistry().get(Setting.SKIP_LOGIN_PROMPT)) {
-            if (!isLoggedIn()) {
-                core.runLater(() -> {
-                    GuiScreen parent = GuiScreen.wrap(getMinecraft().currentScreen);
-                    new GuiLoginPrompt(apiClient, parent, parent, false).display();
-                });
-            }
-        }
-    }
+    // The upstream mod showed a login prompt for replaymod.com here on every start until logged in. That service no
+    // longer exists, so the prompt has been removed (Setting.SKIP_LOGIN_PROMPT is kept so existing configs still load).
 
     public ReplayMod getCore() {
         return core;
