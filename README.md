@@ -1,8 +1,8 @@
 # ReplayMod for GT New Horizons
 
 This is an **unofficial fork** of [ReplayMod](https://github.com/ReplayMod/ReplayMod) that makes the Minecraft 1.7.10
-version work in the [GT New Horizons](https://www.gtnewhorizons.com/) modpack (tested with GTNH 2.8.4). It is not
-affiliated with or supported by the ReplayMod developers, so please don't report problems with it to them.
+version work in the [GT New Horizons](https://www.gtnewhorizons.com/) modpack (tested with GTNH 2.8.4 and 2.9.0). It is
+not affiliated with or supported by the ReplayMod developers, so please don't report problems with it to them.
 
 ## Why this fork exists
 
@@ -22,7 +22,12 @@ makes the minimum changes needed:
   all terrain on servers.
 - **Playback:** container GUIs opened through mod packets (NEI, machines, ModularUI) no longer pop up, and
   spectating a player with night vision no longer crashes.
-- **Camera paths:** keyframes work despite modded packets that ReplayMod's packet library cannot parse.
+- **Camera paths:** keyframes work despite modded packets that ReplayMod's packet library cannot parse, and paths
+  (previews and renders) that start before the current replay time no longer freeze or fast-forward from the start
+  of the replay. Each time keyframe is connected to its replay time by a red line, as in newer ReplayMod versions.
+- **Rendering:** waits for Angelica to build all visible terrain, so videos don't show the world loading in.
+- **Recording:** pause/resume and stop buttons in the pause menu (see below). The login prompt for the defunct
+  replaymod.com service is no longer shown on startup.
 
 See the commit history on the `gtnh` branch for details of each fix.
 
@@ -33,13 +38,29 @@ spectating, camera keyframes and video rendering.
 Not working or untested: the 360° stereo (ODS) render mode (fog/texture tracking is disabled), the Replay Editor, and
 the online features (Replay Center, YouTube upload), whose services no longer exist.
 
+### Pausing and stopping recordings
+
+The pause menu has **Pause/Resume Recording** and **Stop Recording** buttons (and the settings have *Auto-start
+Recording*), like newer ReplayMod versions, but they work differently:
+
+- **Pausing freezes the replay's clock instead of cutting the paused section out.** Packets keep being recorded
+  while paused, all with the timestamp of the moment you paused, so on playback the paused time passes in an instant.
+  The replay file keeps growing while paused.
+- **Stopping saves the replay immediately, and recording cannot be restarted until you reconnect.**
+
+Upstream ReplayMod records everything and afterwards cuts the paused sections out and splits the file at stops
+(`MarkerProcessor`). That requires rebuilding the world state at each cut from the recorded packets, which
+ReplayStudio's 2017-era packet library cannot do for GTNH's modded packets. Doing it properly would mean squashing
+packets by their raw bytes (keeping chunk, entity and modded state packets), which is possible but involved, so this
+fork takes the simpler approach for now.
+
 ## Installing
 
 1. Download the jar from [Releases](../../releases) and put it in your instance's `mods` folder.
 2. For rendering videos, install [FFmpeg](https://ffmpeg.org/) and make sure it is on your `PATH`
    (on Windows: `winget install Gyan.FFmpeg`, then restart your launcher).
 3. GTNH replaces the main menu with Custom Main Menu, which hides ReplayMod's **Replay Viewer** button. Add it
-   back in `config/CustomMainMenu/mainmenu.json` by copying an existing entry in `"buttons"` (e.g. `"mods"`),
+   back in Custom Main Menu's config by copying an existing entry in `"buttons"` (e.g. `"mods"`),
    removing its `"action"`, and setting:
    ```json
    "replayviewer": {
@@ -49,6 +70,9 @@ the online features (Replay Center, YouTube upload), whose services no longer ex
    }
    ```
    (keeping the copied entry's other fields; adjust `posY` to fit your layout).
+   GTNH 2.9 and later pick the menu file by GUI scale, so make this change in each of
+   `config/CustomMainMenu/mainmenu_auto.json`, `mainmenu_small.json`, `mainmenu_normal.json` and `mainmenu_large.json`.
+   Older versions use `config/CustomMainMenu/mainmenu.json`.
 
 ## Building
 
