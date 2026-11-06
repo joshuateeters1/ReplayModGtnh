@@ -12,6 +12,7 @@ import com.replaymod.render.events.ReplayRenderEvent;
 import com.replaymod.render.frame.RGBFrame;
 import com.replaymod.render.gui.GuiRenderingDone;
 import com.replaymod.render.gui.GuiVideoRenderer;
+import com.replaymod.render.hooks.AngelicaTerrain;
 import com.replaymod.render.metadata.MetadataInjector;
 import com.replaymod.replay.ReplayHandler;
 import com.replaymod.replaystudio.pathing.path.Keyframe;
@@ -125,6 +126,8 @@ public class VideoRenderer implements RenderInfo {
 
         mc.renderGlobal.renderEntitiesStartupCounter = 0;
 
+        waitForTerrain();
+
         renderingPipeline.run();
 
         if (settings.isInject360Metadata()) {
@@ -178,6 +181,72 @@ public class VideoRenderer implements RenderInfo {
     @Override
     public RenderSettings getRenderSettings() {
         return settings;
+    }
+
+    private static final long TERRAIN_WAIT_TIMEOUT_MS = 30_000;
+    /** Frames without change in the visible chunks after which the terrain is considered loaded */
+    private static final int TERRAIN_STABLE_FRAMES = 3;
+
+    /**
+     * Renders (without capturing) until all visible terrain has been built, so the video doesn't start with the
+     * world loading in, e.g. after the replay was restarted to jump back to the start of the path.
+     * Each frame forces all chunk builds Angelica scheduled (see {@link AngelicaTerrain}), but which sections get
+     * scheduled depends on the visibility search, which finds more once nearer sections are built. So this renders
+     * until the set of visible sections stops changing.
+     * Without Angelica 2.x, this does nothing.
+     */
+    private void waitForTerrain() {
+        if (!AngelicaTerrain.isAvailable()) {
+            return;
+        }
+
+        // Put the camera where the first frame will be, so the right terrain is built
+        timeline.applyToGame(0, replayHandler);
+
+        long start = System.currentTimeMillis();
+        int frames = 0;
+        int stableFrames = 0;
+        int lastVisible = -1;
+        while (!cancelled && System.currentTimeMillis() - start < TERRAIN_WAIT_TIMEOUT_MS) {
+            renderWorldWithoutCapture();
+            AngelicaTerrain.buildPendingTerrain();
+            frames++;
+            drawGui();
+
+            int visible = AngelicaTerrain.getVisibleChunkCount();
+            if (visible == lastVisible && AngelicaTerrain.isTerrainRenderComplete()) {
+                if (++stableFrames >= TERRAIN_STABLE_FRAMES) {
+                    break;
+                }
+            } else {
+                stableFrames = 0;
+            }
+            lastVisible = visible;
+        }
+        LOGGER.info("Waited {}ms ({} frames, {} visible sections) for terrain before rendering",
+                System.currentTimeMillis() - start, frames, lastVisible);
+    }
+
+    /**
+     * Renders the world the same way the frame capturers do, without reading back the result.
+     */
+    private void renderWorldWithoutCapture() {
+        float partialTicks = mc.timer.renderPartialTicks;
+        GL11.glPushMatrix();
+        mc.getFramebuffer().bindFramebuffer(true);
+        GL11.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        GL11.glEnable(GL_TEXTURE_2D);
+
+        FMLCommonHandler.instance().onRenderTickStart(partialTicks);
+        mc.entityRenderer.updateLightmap(partialTicks);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glEnable(GL11.GL_ALPHA_TEST);
+        GL11.glAlphaFunc(GL11.GL_GREATER, 0.5F);
+        mc.entityRenderer.renderWorld(partialTicks, 0);
+        FMLCommonHandler.instance().onRenderTickEnd(partialTicks);
+
+        mc.getFramebuffer().unbindFramebuffer();
+        GL11.glPopMatrix();
     }
 
     private void setup() {

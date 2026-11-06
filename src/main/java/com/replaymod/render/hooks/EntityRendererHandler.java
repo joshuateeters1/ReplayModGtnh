@@ -46,6 +46,9 @@ public class EntityRendererHandler implements WorldRenderer {
         GL11.glEnable(GL11.GL_ALPHA_TEST);
         GL11.glAlphaFunc(516, 0.5F);
 
+        // Like the forced vanilla chunk updates in MixinEntityRenderer, but for Angelica's renderer
+        AngelicaTerrain.buildPendingTerrain();
+
         mc.entityRenderer.renderWorld(partialTicks, finishTimeNano);
 
         FMLCommonHandler.instance().onRenderTickEnd(partialTicks);
