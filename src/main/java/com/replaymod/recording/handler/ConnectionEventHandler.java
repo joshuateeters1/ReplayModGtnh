@@ -4,6 +4,7 @@ import com.replaymod.core.ReplayMod;
 import com.replaymod.core.utils.ModCompat;
 import com.replaymod.core.utils.Utils;
 import com.replaymod.recording.Setting;
+import com.replaymod.recording.gui.GuiRecordingControls;
 import com.replaymod.recording.gui.GuiRecordingOverlay;
 import com.replaymod.recording.packet.PacketListener;
 import com.replaymod.recording.packet.RawPacketCapture;
@@ -14,6 +15,8 @@ import com.replaymod.replaystudio.studio.ReplayStudio;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent;
 import net.minecraft.client.Minecraft;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelPipeline;
 import net.minecraft.network.NetworkManager;
 import org.apache.logging.log4j.Logger;
 
@@ -37,6 +40,8 @@ public class ConnectionEventHandler {
     private RecordingEventHandler recordingEventHandler;
     private PacketListener packetListener;
     private GuiRecordingOverlay guiOverlay;
+    private GuiRecordingControls guiControls;
+    private Channel channel;
 
     public ConnectionEventHandler(Logger logger, ReplayMod core) {
         this.logger = logger;
@@ -90,13 +95,19 @@ public class ConnectionEventHandler {
                         new RawPacketCapture(packetListener));
             }
 
+            channel = networkManager.channel();
+
             recordingEventHandler = new RecordingEventHandler(packetListener);
             recordingEventHandler.register();
 
-            guiOverlay = new GuiRecordingOverlay(mc, core.getSettingsRegistry());
+            boolean autoStart = core.getSettingsRegistry().get(Setting.AUTO_START_RECORDING);
+            guiControls = new GuiRecordingControls(packetListener, autoStart, this::stopRecording);
+            guiControls.register();
+
+            guiOverlay = new GuiRecordingOverlay(mc, core.getSettingsRegistry(), guiControls);
             guiOverlay.register();
 
-            core.printInfoToChat("replaymod.chat.recordingstarted");
+            core.printInfoToChat(autoStart ? "replaymod.chat.recordingstarted" : "replaymod.chat.recordingpaused");
         } catch(Throwable e) {
             e.printStackTrace();
             core.printWarningToChat("replaymod.chat.recordingfailed");
@@ -106,12 +117,51 @@ public class ConnectionEventHandler {
     @SubscribeEvent
     public void onDisconnectedFromServerEvent(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
         if (packetListener != null) {
+            stopEventHandlers();
+            guiControls.unregister();
+            guiControls = null;
+            packetListener = null;
+            channel = null;
+        }
+    }
+
+    private void stopEventHandlers() {
+        if (guiOverlay != null) {
             guiOverlay.unregister();
             guiOverlay = null;
+        }
+        if (recordingEventHandler != null) {
             recordingEventHandler.unregister();
             recordingEventHandler = null;
-            packetListener = null;
         }
+    }
+
+    /**
+     * Stops the current recording and saves the replay while staying connected.
+     * Called from the client thread.
+     */
+    private void stopRecording() {
+        PacketListener listener = packetListener;
+        Channel channel = this.channel;
+        if (listener == null || channel == null || listener.isFinished()) {
+            return;
+        }
+        stopEventHandlers();
+        // Packets are handled on the channel's event loop, so the pipeline is changed there
+        channel.eventLoop().execute(() -> {
+            ChannelPipeline pipeline = channel.pipeline();
+            if (pipeline.get("replay_recorder_raw") != null) {
+                pipeline.remove("replay_recorder_raw");
+            }
+            if (pipeline.get("replay_recorder") != null) {
+                pipeline.remove("replay_recorder");
+            }
+            // Saving can take a while, don't stall the connection meanwhile
+            new Thread(() -> {
+                listener.stopRecording();
+                core.runLater(() -> core.printInfoToChat("replaymod.chat.recordingstopped"));
+            }, "replaymod-save-recording").start();
+        });
     }
 
     public PacketListener getPacketListener() {

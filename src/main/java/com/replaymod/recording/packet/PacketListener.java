@@ -25,7 +25,9 @@ import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class PacketListener extends ChannelInboundHandlerAdapter {
@@ -51,9 +53,26 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
     byte[] rawPacket;
 
     private final long startTime;
+    // The following timing fields are only accessed from the save service thread
     private long lastSentPacket;
     private long timePassedWhilePaused;
+    /**
+     * Timestamp at which the recording was paused by the user, or -1 when it is not paused.
+     * While paused, packets are still recorded (dropping them would leave the replay with missing world state), but
+     * they all get this timestamp, so the paused time is skipped in an instant when the replay is played back.
+     */
+    private long pausedAtTimestamp = -1;
     private volatile boolean serverWasPaused;
+
+    /**
+     * Whether the recording is paused by the user, as seen by the client thread.
+     */
+    private volatile boolean recordingPaused;
+
+    /**
+     * Set once the replay has been (or is being) finalized, after which nothing more is recorded.
+     */
+    private final AtomicBoolean finished = new AtomicBoolean();
 
     /**
      * Used to keep track of the last metadata save job submitted to the save service and
@@ -95,6 +114,9 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
      * @param rawData The packet exactly as received (id and payload), or {@code null} to encode the packet
      */
     private void save(Packet packet, byte[] rawData) {
+        if (finished.get()) {
+            return; // Recording has been stopped
+        }
         try {
             if(packet instanceof S0CPacketSpawnPlayer) {
                 UUID uuid = ((S0CPacketSpawnPlayer) packet).field_148955_b.getId();
@@ -107,11 +129,7 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
             byte[] bytes = rawData != null ? rawData : getPacketData(packet);
             long now = System.currentTimeMillis();
             saveService.submit(() -> {
-                if (serverWasPaused) {
-                    timePassedWhilePaused = now - startTime - lastSentPacket;
-                    serverWasPaused = false;
-                }
-                int timestamp = (int) (now - startTime - timePassedWhilePaused);
+                int timestamp = currentTimestamp(now);
                 lastSentPacket = timestamp;
                 try {
                     packetOutputStream.writeInt(timestamp);
@@ -126,10 +144,96 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
         }
     }
 
+    /**
+     * Converts a system time into a timestamp in the replay. Must only be called from the save service thread.
+     */
+    private int currentTimestamp(long now) {
+        if (serverWasPaused) {
+            // The integrated server was paused (singleplayer pause menu), skip the time since the last packet
+            timePassedWhilePaused = now - startTime - lastSentPacket;
+            serverWasPaused = false;
+        }
+        if (pausedAtTimestamp >= 0) {
+            // Paused by the user, time stands still in the replay
+            timePassedWhilePaused = now - startTime - pausedAtTimestamp;
+        }
+        // Packets of different threads are submitted with slightly out-of-order times, never go backwards
+        return (int) Math.max(now - startTime - timePassedWhilePaused, lastSentPacket);
+    }
+
+    public boolean isRecordingPaused() {
+        return recordingPaused;
+    }
+
+    /**
+     * Pauses or resumes the recording. While paused, the time in the replay stands still: packets are still
+     * recorded so the world is complete afterwards, but they all play back at the moment the recording was paused.
+     */
+    public void setRecordingPaused(boolean paused) {
+        if (finished.get() || recordingPaused == paused) {
+            return;
+        }
+        recordingPaused = paused;
+        long now = System.currentTimeMillis();
+        submitIfRecording(() -> {
+            if (paused) {
+                pausedAtTimestamp = currentTimestamp(now);
+            } else {
+                // Continue from where the replay was paused
+                timePassedWhilePaused = now - startTime - pausedAtTimestamp;
+                pausedAtTimestamp = -1;
+            }
+        });
+    }
+
+    /**
+     * Runs the task on the save service, unless the recording has already been stopped.
+     */
+    private void submitIfRecording(Runnable task) {
+        if (finished.get()) {
+            return;
+        }
+        try {
+            saveService.submit(task);
+        } catch (RejectedExecutionException e) {
+            // Recording stopped concurrently (e.g. by a disconnect)
+        }
+    }
+
+    /**
+     * Stops the recording and saves the replay without waiting for the connection to close.
+     * Must be called on the channel's event loop, after this listener has been removed from the pipeline.
+     */
+    public void stopRecording() {
+        finish();
+    }
+
+    public boolean isFinished() {
+        return finished.get();
+    }
+
     @Override
     public void channelInactive(ChannelHandlerContext ctx) {
-        metaData.setDuration((int) lastSentPacket);
-        saveMetaData();
+        finish();
+    }
+
+    private void finish() {
+        if (!finished.compareAndSet(false, true)) {
+            return;
+        }
+        // On the save thread, so the duration includes all packets submitted before.
+        // Written directly as the save service is shut down right after this is submitted.
+        lastSaveMetaDataId.incrementAndGet(); // Pending metadata jobs are outdated
+        saveService.submit(() -> {
+            metaData.setDuration((int) lastSentPacket);
+            try {
+                synchronized (replayFile) {
+                    replayFile.writeMetaData(metaData);
+                }
+            } catch (IOException e) {
+                logger.error("Writing metadata:", e);
+            }
+        });
 
         saveService.shutdown();
         try {
@@ -249,17 +353,18 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
 
     public void addMarker() {
         Entity view = Minecraft.getMinecraft().renderViewEntity;
-        int timestamp = (int) (System.currentTimeMillis() - startTime);
+        long now = System.currentTimeMillis();
 
         Marker marker = new Marker();
-        marker.setTime(timestamp);
         marker.setX(view.posX);
         marker.setY(view.posY);
         marker.setZ(view.posZ);
         marker.setYaw(view.rotationYaw);
         marker.setPitch(view.rotationPitch);
         // Roll is always 0
-        saveService.submit(() -> {
+        submitIfRecording(() -> {
+            // Uses the same clock as packets, so markers stay in place after pauses
+            marker.setTime(currentTimestamp(now));
             synchronized (replayFile) {
                 try {
                     Set<Marker> markers = replayFile.getMarkers().or(HashSet::new);

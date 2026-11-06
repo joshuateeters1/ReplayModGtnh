@@ -1,0 +1,11 @@
+# Strings added by the GTNH fork. They live outside assets/replaymod/lang, which is a submodule of ReplayMod's
+# translations repository. Minecraft loads the language files of every resource domain, so these are merged in.
+replaymod.gui.recording.pause=Pause Recording
+replaymod.gui.recording.resume=Resume Recording
+replaymod.gui.recording.start=Start Recording
+replaymod.gui.recording.stop=Stop Recording
+replaymod.gui.recording.stopped=Recording Stopped
+replaymod.gui.recording.paused=Recording Paused
+replaymod.chat.recordingpaused=Recording paused, resume it from the pause menu
+replaymod.chat.recordingstopped=Recording stopped and saved
+replaymod.gui.settings.autostartrecording=Auto-start Recording
