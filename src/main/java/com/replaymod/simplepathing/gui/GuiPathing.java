@@ -640,6 +640,10 @@ public class GuiPathing {
         return mod;
     }
 
+    public GuiReplayOverlay getOverlay() {
+        return replayHandler.getOverlay();
+    }
+
     public EntityPositionTracker getEntityTracker() {
         return entityTracker;
     }

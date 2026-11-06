@@ -16,8 +16,12 @@ import com.replaymod.simplepathing.SPTimeline.SPPath;
 import de.johni0702.minecraft.gui.GuiRenderer;
 import de.johni0702.minecraft.gui.element.advanced.AbstractGuiTimeline;
 import de.johni0702.minecraft.gui.function.Draggable;
+import com.replaymod.replay.gui.overlay.GuiMarkerTimeline;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.renderer.Tessellator;
 import org.apache.commons.lang3.tuple.Pair;
+import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.Point;
 import org.lwjgl.util.ReadableDimension;
 import org.lwjgl.util.ReadablePoint;
@@ -101,9 +105,11 @@ public class GuiKeyframeTimeline extends AbstractGuiTimeline<GuiKeyframeTimeline
                     }
                     renderer.drawTexturedRect(positonX, BORDER_TOP, u, v, KEYFRAME_SIZE, KEYFRAME_SIZE);
                 }
-                if (keyframe.getValue(TimestampProperty.PROPERTY).isPresent()) {
+                Optional<Integer> timeProperty = keyframe.getValue(TimestampProperty.PROPERTY);
+                if (timeProperty.isPresent()) {
                     v += KEYFRAME_SIZE;
                     renderer.drawTexturedRect(positonX, BORDER_TOP + KEYFRAME_SIZE, u, v, KEYFRAME_SIZE, KEYFRAME_SIZE);
+                    drawReplayTimeLine(positonX + KEYFRAME_SIZE / 2f, timeProperty.get());
                 }
             }
         });
@@ -128,6 +134,71 @@ public class GuiKeyframeTimeline extends AbstractGuiTimeline<GuiKeyframeTimeline
         }
 
         super.drawTimelineCursor(renderer, size);
+    }
+
+    /**
+     * Draws a line from a time keyframe on this timeline to the replay time it refers to on the replay timeline above,
+     * so it is visible which point in the replay each time keyframe will show.
+     * Ported from upstream ReplayMod (which added it after 2.0.1).
+     * @param keyframeX X position of the keyframe's center, relative to this timeline
+     * @param replayTime Replay time (in milliseconds) stored in the keyframe
+     */
+    private void drawReplayTimeLine(float keyframeX, int replayTime) {
+        GuiMarkerTimeline replayTimeline = gui.getOverlay().timeline;
+        ReadableDimension replayTimelineSize = replayTimeline.getDrawnSize();
+        ReadableDimension keyframeTimelineSize = getLastSize();
+        if (replayTimelineSize == null || keyframeTimelineSize == null || replayTimeline.getLength() <= 0) {
+            return; // Not yet laid out
+        }
+
+        // Determine absolute (screen) positions of both timelines
+        Point replayTimelinePos = new Point(0, 0);
+        Point keyframeTimelinePos = new Point(0, 0);
+        replayTimeline.getContainer().convertFor(replayTimeline, replayTimelinePos);
+        getContainer().convertFor(this, keyframeTimelinePos);
+        replayTimelinePos.setLocation(-replayTimelinePos.getX(), -replayTimelinePos.getY());
+        keyframeTimelinePos.setLocation(-keyframeTimelinePos.getX(), -keyframeTimelinePos.getY());
+
+        int replayTimelineWidth = replayTimelineSize.getWidth() - BORDER_LEFT - BORDER_RIGHT;
+        double fraction = Math.min(Math.max(replayTime / (double) replayTimeline.getLength(), 0), 1);
+        // +0.5 to hit the center of the 5 pixel wide timeline cursor, which is drawn from cursorX - 2
+        float replayX = replayTimelinePos.getX() + (int) (BORDER_LEFT + fraction * replayTimelineWidth) + 0.5f;
+        float keyframeAbsX = keyframeTimelinePos.getX() + keyframeX;
+
+        float replayTop = replayTimelinePos.getY() + BORDER_TOP;
+        float replayBottom = replayTimelinePos.getY() + replayTimelineSize.getHeight();
+        float keyframeTop = keyframeTimelinePos.getY();
+        float keyframeBorder = keyframeTimelinePos.getY() + BORDER_TOP;
+
+        // The renderer clips drawing to this element, the line has to leave it
+        GL11.glPushAttrib(GL11.GL_SCISSOR_BIT);
+        GL11.glDisable(GL11.GL_SCISSOR_TEST);
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_BLEND);
+        OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+        GL11.glEnable(GL11.GL_LINE_SMOOTH);
+        GL11.glLineWidth(2);
+
+        Tessellator tessellator = Tessellator.instance;
+        tessellator.startDrawing(GL11.GL_LINES);
+        tessellator.setColorRGBA(255, 0, 0, 255);
+        // Vertically over the replay timeline (below its top border, including the bottom border)
+        tessellator.addVertex(replayX, replayTop, 0);
+        tessellator.addVertex(replayX, replayBottom, 0);
+        // Across to the keyframe timeline
+        tessellator.addVertex(replayX, replayBottom, 0);
+        tessellator.addVertex(keyframeAbsX, keyframeTop, 0);
+        // And over the keyframe timeline's top border only, its body is crammed enough already
+        tessellator.addVertex(keyframeAbsX, keyframeTop, 0);
+        tessellator.addVertex(keyframeAbsX, keyframeBorder, 0);
+        tessellator.draw();
+
+        GL11.glLineWidth(1);
+        GL11.glDisable(GL11.GL_LINE_SMOOTH);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glPopAttrib();
+        // Restore the texture used for the keyframe markers
+        Minecraft.getMinecraft().getTextureManager().bindTexture(ReplayMod.TEXTURE);
     }
 
     private void drawQuadOnSegment(GuiRenderer renderer, int visibleWidth, PathSegment segment, int y, int color) {

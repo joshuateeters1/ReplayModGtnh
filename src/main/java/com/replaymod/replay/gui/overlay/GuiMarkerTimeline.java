@@ -40,6 +40,13 @@ public class GuiMarkerTimeline extends AbstractGuiTimeline<GuiMarkerTimeline> im
         return this;
     }
 
+    /**
+     * @return The size this timeline was last drawn at, or {@code null} if it has not yet been drawn
+     */
+    public ReadableDimension getDrawnSize() {
+        return lastSize;
+    }
+
     @Override
     public void draw(GuiRenderer renderer, ReadableDimension size, RenderInfo renderInfo) {
         lastSize = size;
