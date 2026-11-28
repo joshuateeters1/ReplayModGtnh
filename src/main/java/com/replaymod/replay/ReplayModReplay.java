@@ -165,6 +165,7 @@ public class ReplayModReplay {
         mc.timer = new InputReplayTimer(mc.timer, this);
 
         new GuiHandler(this).register();
+        AutoOpen.registerIfRequested();
     }
 
     @Mod.EventHandler
