@@ -17,8 +17,14 @@ import org.apache.logging.log4j.Logger;
 import java.io.File;
 
 /**
- * Opens a replay without anyone at the keyboard, for testing recordings (e.g. ones written by a server).
- * Enabled by JVM properties:
+ * Opens a replay straight from launch: for watching one (a launcher script picks it), or for testing recordings
+ * without anyone at the keyboard (e.g. ones written by a server).
+ * <p>
+ * Watching: a file {@code replaymod-open.json} in the game folder, {@code {"file": "...", "follow": "Name"}}. It is
+ * read once and deleted, so the next normal launch goes to the main menu. The camera starts behind the player
+ * followed and is then yours.
+ * <p>
+ * Testing, by JVM properties:
  * <ul>
  * <li>{@code replaymod.autoopen}: the .mcpr file to open once the main menu is up</li>
  * <li>{@code replaymod.autoopen.follow}: name of the player to follow with a third-person camera (default: the
@@ -32,9 +38,9 @@ public class AutoOpen {
     private static final Logger LOG = LogManager.getLogger("ReplayMod AutoOpen");
     private final Minecraft mc = Minecraft.getMinecraft();
     private final File file;
-    private final String follow = System.getProperty("replaymod.autoopen.follow");
-    private final int shots = Integer.getInteger("replaymod.autoopen.shots", 6);
-    private final boolean quit = Boolean.getBoolean("replaymod.autoopen.quit");
+    private final String follow;
+    private final int shots;
+    private final boolean quit;
 
     private int menuTicks;
     private int state; // 0 waiting for the menu, 1 loading, 2 playing, 3 done
@@ -42,15 +48,37 @@ public class AutoOpen {
     private int taken;
     private int ticks;
 
-    private AutoOpen(File file) {
+    private AutoOpen(File file, String follow, int shots, boolean quit) {
         this.file = file;
+        this.follow = follow;
+        this.shots = shots;
+        this.quit = quit;
     }
 
     public static void registerIfRequested() {
+        AutoOpen open = null;
         String path = System.getProperty("replaymod.autoopen");
-        if (path == null || path.isEmpty()) return;
-        LOG.info("[AutoOpen] will open {}", path);
-        FMLCommonHandler.instance().bus().register(new AutoOpen(new File(path)));
+        if (path != null && !path.isEmpty()) {
+            open = new AutoOpen(new File(path), System.getProperty("replaymod.autoopen.follow"),
+                    Integer.getInteger("replaymod.autoopen.shots", 6), Boolean.getBoolean("replaymod.autoopen.quit"));
+        } else {
+            File request = new File(Minecraft.getMinecraft().mcDataDir, "replaymod-open.json");
+            if (request.isFile()) {
+                try {
+                    String text = new String(java.nio.file.Files.readAllBytes(request.toPath()),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    com.google.gson.JsonObject o = new com.google.gson.JsonParser().parse(text).getAsJsonObject();
+                    open = new AutoOpen(new File(o.get("file").getAsString()),
+                            o.has("follow") ? o.get("follow").getAsString() : null, 0, false);
+                } catch (Exception e) {
+                    LOG.error("[AutoOpen] couldn't read {}", request, e);
+                }
+                if (!request.delete()) request.deleteOnExit();
+            }
+        }
+        if (open == null) return;
+        LOG.info("[AutoOpen] will open {}", open.file);
+        FMLCommonHandler.instance().bus().register(open);
     }
 
     @SubscribeEvent
@@ -104,6 +132,15 @@ public class AutoOpen {
                 float lookPitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
                 camera.setCameraPosition(cx, cy, cz);
                 camera.setCameraRotation(lookYaw, lookPitch, 0);
+                if (shots <= 0) {
+                    // watching: start behind them, then the camera is the viewer's
+                    LOG.info("[AutoOpen] camera placed behind {}; handing over", target.getCommandSenderName());
+                    state = 3;
+                    return;
+                }
+            } else if (shots <= 0 && ++ticks > 200) {
+                state = 3; // nobody to follow: leave the camera where it is
+                return;
             }
             if (++ticks % 40 == 0) {
                 LOG.info("[AutoOpen] replay time {} ms; target {}; camera {}; entities {}; chunks: {}",
