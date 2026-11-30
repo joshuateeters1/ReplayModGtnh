@@ -177,6 +177,23 @@ public class AgentOverlay implements Extra {
             y = camY;
             z = camZ;
         }
+        // like a third-person view: stop short of any block between the agent's head and the camera
+        net.minecraft.util.Vec3 head = net.minecraft.util.Vec3.createVectorHelper(tx, ty + 1.5, tz);
+        net.minecraft.util.Vec3 want = net.minecraft.util.Vec3.createVectorHelper(x, y, z);
+        net.minecraft.util.MovingObjectPosition hit = mc.theWorld.rayTraceBlocks(
+                net.minecraft.util.Vec3.createVectorHelper(head.xCoord, head.yCoord, head.zCoord), want);
+        if (hit != null && hit.hitVec != null) {
+            double full = head.distanceTo(want), d = Math.max(0.6, head.distanceTo(hit.hitVec) - 0.4);
+            double k = d / full;
+            x = head.xCoord + (x - head.xCoord) * k;
+            y = head.yCoord + (y - head.yCoord) * k;
+            z = head.zCoord + (z - head.zCoord) * k;
+            if (camera == Camera.FOLLOW) {
+                camX = x;
+                camY = y;
+                camZ = z;
+            }
+        }
         double dx = tx - x, dy = ty + 1.4 - y, dz = tz - z;
         float lookYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
         float lookPitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
