@@ -67,6 +67,11 @@ public class AgentOverlay implements Extra {
         instance = this;
         this.module = ReplayModReplay.instance;
         this.mc = mod.getMinecraft();
+        // key names for the Controls screen (the lang files are a shared submodule)
+        cpw.mods.fml.common.registry.LanguageRegistry lr = cpw.mods.fml.common.registry.LanguageRegistry.instance();
+        lr.addStringLocalization("replaymod.input.agentoverlay", "en_US", "Toggle Agent Overlay");
+        lr.addStringLocalization("replaymod.input.agentcamera", "en_US", "Agent Camera: Free / Follow / Orbit");
+        lr.addStringLocalization("replaymod.input.agentcaptions", "en_US", "Toggle Agent Captions");
         mod.getKeyBindingRegistry().registerKeyBinding("replaymod.input.agentoverlay", Keyboard.KEY_G,
                 () -> overlay = !overlay);
         mod.getKeyBindingRegistry().registerKeyBinding("replaymod.input.agentcamera", Keyboard.KEY_F, () -> {
