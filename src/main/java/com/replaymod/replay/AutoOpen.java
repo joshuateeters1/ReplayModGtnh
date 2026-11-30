@@ -22,7 +22,9 @@ import java.io.File;
  * <p>
  * Watching: a file {@code replaymod-open.json} in the game folder, {@code {"file": "...", "follow": "Name"}}. It is
  * read once and deleted, so the next normal launch goes to the main menu. The camera starts behind the player
- * followed and is then yours.
+ * followed and is then yours. Optional: {@code "camera"} (free, follow or orbit: the agent overlay's camera mode),
+ * {@code "shots"} (screenshots, one every 4 s) and {@code "quit"} (close the game after them), for checking a
+ * recording without anyone at the keyboard.
  * <p>
  * Testing, by JVM properties:
  * <ul>
@@ -41,6 +43,7 @@ public class AutoOpen {
     private final String follow;
     private final int shots;
     private final boolean quit;
+    private String camera;
 
     private int menuTicks;
     private int state; // 0 waiting for the menu, 1 loading, 2 playing, 3 done
@@ -69,7 +72,10 @@ public class AutoOpen {
                             java.nio.charset.StandardCharsets.UTF_8);
                     com.google.gson.JsonObject o = new com.google.gson.JsonParser().parse(text).getAsJsonObject();
                     open = new AutoOpen(new File(o.get("file").getAsString()),
-                            o.has("follow") ? o.get("follow").getAsString() : null, 0, false);
+                            o.has("follow") ? o.get("follow").getAsString() : null,
+                            o.has("shots") ? o.get("shots").getAsInt() : 0,
+                            o.has("quit") && o.get("quit").getAsBoolean());
+                    if (o.has("camera")) open.camera = o.get("camera").getAsString();
                 } catch (Exception e) {
                     LOG.error("[AutoOpen] couldn't read {}", request, e);
                 }
@@ -113,6 +119,14 @@ public class AutoOpen {
                 handler.getReplaySender().setReplaySpeed(1);
                 worldSince = System.currentTimeMillis();
                 state = 2;
+                if (camera != null) {
+                    try {
+                        com.replaymod.extras.agent.AgentOverlay.setCamera(
+                                com.replaymod.extras.agent.AgentOverlay.Camera.valueOf(camera.toUpperCase()));
+                    } catch (IllegalArgumentException e) {
+                        LOG.warn("[AutoOpen] unknown camera {}", camera);
+                    }
+                }
             } else if (++ticks % 100 == 0) {
                 LOG.info("[AutoOpen] still loading (screen {}, world {})",
                         mc.currentScreen == null ? null : mc.currentScreen.getClass().getName(), mc.theWorld != null);
@@ -122,6 +136,13 @@ public class AutoOpen {
         if (state == 2 && handler != null && mc.theWorld != null) {
             Entity target = target();
             CameraEntity camera = handler.getCameraEntity();
+            if (com.replaymod.extras.agent.AgentOverlay.camera() != com.replaymod.extras.agent.AgentOverlay.Camera.FREE) {
+                camera = null; // the agent overlay's follow or orbit camera has it
+                if (shots <= 0) {
+                    state = 3;
+                    return;
+                }
+            }
             if (target != null && camera != null) {
                 // third person: behind and above the player, looking at them
                 double yaw = Math.toRadians(target.rotationYaw);

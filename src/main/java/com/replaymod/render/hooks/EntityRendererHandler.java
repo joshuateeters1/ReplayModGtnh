@@ -50,6 +50,10 @@ public class EntityRendererHandler implements WorldRenderer {
         AngelicaTerrain.buildPendingTerrain();
 
         mc.entityRenderer.renderWorld(partialTicks, finishTimeNano);
+        if (!omnidirectional) {
+            // the agent overlay (goal panel, toasts, captions) goes into the video too: the normal HUD isn't drawn here
+            com.replaymod.extras.agent.AgentOverlay.drawForVideo();
+        }
 
         FMLCommonHandler.instance().onRenderTickEnd(partialTicks);
     }

@@ -33,7 +33,8 @@ public class ReplayModExtras {
             FullBrightness.class,
             HotkeyButtons.class,
             LocalizationExtra.class,
-            OpenEyeExtra.class
+            OpenEyeExtra.class,
+            com.replaymod.extras.agent.AgentOverlay.class
     );
 
     private final Map<Class<? extends Extra>, Extra> instances = new HashMap<>();
