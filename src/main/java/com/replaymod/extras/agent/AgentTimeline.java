@@ -91,6 +91,14 @@ public class AgentTimeline {
         return null;
     }
 
+    /** The first event of a kind after time t, or null. */
+    public Event next(String kind, int t) {
+        for (int i = indexAt(t) + 1; i < events.size(); i++) {
+            if (events.get(i).kind.equals(kind)) return events.get(i);
+        }
+        return null;
+    }
+
     /** The latest event of a kind at or before t, if no event of the closing kind came after it (still going). */
     public Event open(String kind, String closing, int t) {
         for (int i = indexAt(t); i >= 0; i--) {

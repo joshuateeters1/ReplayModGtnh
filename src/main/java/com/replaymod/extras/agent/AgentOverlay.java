@@ -78,7 +78,7 @@ public class AgentOverlay implements Extra {
             camera = Camera.values()[(camera.ordinal() + 1) % Camera.values().length];
             camTime = -1;
             if (mc.ingameGUI != null) {
-                mc.ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.ChatComponentText("§7Agent camera: " + camera.name().toLowerCase()));
+                mc.ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.ChatComponentText("\u00a77Agent camera: " + camera.name().toLowerCase()));
             }
         });
         mod.getKeyBindingRegistry().registerKeyBinding("replaymod.input.agentcaptions", Keyboard.KEY_U,
@@ -361,11 +361,23 @@ public class AgentOverlay implements Extra {
         AgentTimeline.Event action = timeline.open("action", "action_end", t);
         AgentTimeline.Event order = timeline.open("order", "order_end", t);
         String name = timeline.agent != null ? timeline.agent : "Agent";
+        // the agent's own words if it said; otherwise what it actually achieved next, read off the replay
+        String goalText = goal != null ? goal.str("text") : null;
+        String quest = goal != null ? goal.str("quest") : null;
+        String heading = "goal";
+        if (goalText == null) {
+            AgentTimeline.Event nextQuest = timeline.next("quest_done", t);
+            if (nextQuest != null) {
+                goalText = nextQuest.str("name");
+                heading = "next quest done";
+            }
+        }
         String doing = skill != null ? skillText(skill) : action != null ? actionText(action) : null;
         int w = 170, pad = 5, x = sw - w - 6, y0 = top;
-        List<String> goalLines = f.listFormattedStringToWidth(goal != null ? goal.str("text") : "(no goal set yet)",
+        List<String> goalLines = f.listFormattedStringToWidth(goalText != null ? goalText : "\u00a77...",
                 w - 2 * pad - 20);
-        if (goalLines.size() > 2) goalLines = goalLines.subList(0, 2);
+        if (quest != null) goalLines.add("\u00a7e" + f.trimStringToWidth("Quest: " + quest, w - 2 * pad - 20));
+        if (goalLines.size() > 3) goalLines = goalLines.subList(0, 3);
         List<String> orderLines = order == null ? null
                 : f.listFormattedStringToWidth("Worker: " + order.str("goal"), w - 2 * pad);
         if (orderLines != null && orderLines.size() > 2) orderLines = orderLines.subList(0, 2);
@@ -375,7 +387,7 @@ public class AgentOverlay implements Extra {
         Gui.drawRect(x, y0, x + 2, y0 + h, 0xFFE8A33A); // accent bar, like a potion effect's color
         item(new ItemStack(Items.compass), x + pad, y0 + pad + 9);
         int yy = y0 + pad;
-        f.drawStringWithShadow("§6" + name + " §7§ogoal", x + pad + 2, yy, 0xFFFFFF);
+        f.drawStringWithShadow("\u00a76" + name + " \u00a77\u00a7o" + heading, x + pad + 2, yy, 0xFFFFFF);
         yy += 10;
         for (String l : goalLines) {
             f.drawStringWithShadow(l, x + pad + 20, yy, 0xFFFFFF);
@@ -383,13 +395,13 @@ public class AgentOverlay implements Extra {
         }
         if (doing != null) {
             yy += 1;
-            f.drawStringWithShadow("§7" + f.trimStringToWidth(doing, w - 2 * pad), x + pad + 2, yy, 0xFFFFFF);
+            f.drawStringWithShadow("\u00a77" + f.trimStringToWidth(doing, w - 2 * pad), x + pad + 2, yy, 0xFFFFFF);
             yy += 10;
         }
         if (orderLines != null) {
             yy += 1;
             for (String l : orderLines) {
-                f.drawStringWithShadow("§b" + l, x + pad + 2, yy, 0xFFFFFF);
+                f.drawStringWithShadow("\u00a7b" + l, x + pad + 2, yy, 0xFFFFFF);
                 yy += 10;
             }
         }
@@ -447,22 +459,22 @@ public class AgentOverlay implements Extra {
             int accent;
             switch (e.kind) {
                 case "quest_done":
-                    title = "§eQuest complete!"; sub = e.str("name"); icon = new ItemStack(Items.book); accent = 0xFFFFD54A;
+                    title = "\u00a7eQuest complete!"; sub = e.str("name"); icon = new ItemStack(Items.book); accent = 0xFFFFD54A;
                     break;
                 case "goal":
-                    title = "§6New goal"; sub = e.str("text"); icon = new ItemStack(Items.compass); accent = 0xFFE8A33A;
+                    title = "\u00a76New goal"; sub = e.str("text"); icon = new ItemStack(Items.compass); accent = 0xFFE8A33A;
                     break;
                 case "order":
-                    title = "§bWork order"; sub = e.str("goal"); icon = new ItemStack(Items.iron_pickaxe); accent = 0xFF55CCFF;
+                    title = "\u00a7bWork order"; sub = e.str("goal"); icon = new ItemStack(Items.iron_pickaxe); accent = 0xFF55CCFF;
                     break;
                 case "order_end":
                     AgentTimeline.Event started = timeline.latest("order", e.t);
-                    title = "§bWork order " + statusWord(e.str("status"));
+                    title = "\u00a7bWork order " + statusWord(e.str("status"));
                     sub = started != null ? started.str("goal") : e.str("status");
                     icon = new ItemStack(Items.iron_pickaxe); accent = 0xFF55CCFF;
                     break;
                 default:
-                    title = "§cDied"; sub = e.str("message"); icon = new ItemStack(Items.bone); accent = 0xFFFF4444;
+                    title = "\u00a7cDied"; sub = e.str("message"); icon = new ItemStack(Items.bone); accent = 0xFFFF4444;
             }
             Gui.drawRect(x, y, x + w, y + h, 0xE0151520);
             Gui.drawRect(x, y, x + w, y + 1, accent);
@@ -503,7 +515,7 @@ public class AgentOverlay implements Extra {
         for (String l : lines) maxW = Math.max(maxW, f.getStringWidth(l));
         int x0 = (sw - maxW) / 2 - 6;
         Gui.drawRect(x0, top, x0 + maxW + 12, bottom, alpha | 0x101018);
-        String prefix = thinking ? "§6§o" : "§f";
+        String prefix = thinking ? "\u00a76\u00a7o" : "\u00a7f";
         int textAlpha = Math.max(0x10, (int) (a * 255)) << 24;
         int yy = top + 4;
         for (String l : lines) {
