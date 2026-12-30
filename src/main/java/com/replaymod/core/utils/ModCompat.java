@@ -29,6 +29,20 @@ public class ModCompat {
         return name.split(":", 2)[0];
     }
 
+    /** On the server only, and nothing in a replay needs them: AgentBridge recordings list every mod the server had. */
+    private static final Set<String> SERVER_ONLY = new HashSet<>(
+            Arrays.asList("agentbridge", "JourneyMapServer", "Morpheus"));
+
+    /** Loaded here, but without blocks or items of its own: its version can't break a replay. */
+    private static boolean isLoadedWithoutContent(String id) {
+        return Loader.instance().getActiveModList().stream().anyMatch(m -> m.getModId().equals(id));
+    }
+
+    private static boolean isDisplayVersion(ModInfo required) {
+        return Loader.instance().getActiveModList().stream().anyMatch(m -> m.getModId().equals(required.getId())
+                && Objects.equals(m.getDisplayVersion(), required.getVersion()));
+    }
+
     public static final class ModInfoDifference {
         private final Set<ModInfo> missing = new HashSet<>();
         private final Map<ModInfo, String> differing = new HashMap<>();
@@ -39,7 +53,7 @@ public class ModCompat {
                 for (ModInfo installed : installedList) {
                     if (required.getId().equals(installed.getId())) {
                         // Mod is installed, check if versions match
-                        if (Objects.equals(required.getVersion(), installed.getVersion())) {
+                        if (Objects.equals(required.getVersion(), installed.getVersion()) || isDisplayVersion(required)) {
                             // Mod found and version match
                             continue REQUIRED;
                         } else {
@@ -49,6 +63,7 @@ public class ModCompat {
                         }
                     }
                 }
+                if (SERVER_ONLY.contains(required.getId()) || isLoadedWithoutContent(required.getId())) continue;
                 // Mod no longer installed
                 missing.add(required);
             }
